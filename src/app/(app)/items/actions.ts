@@ -63,7 +63,7 @@ export async function createItemAction(_prev: ItemState, formData: FormData): Pr
   const photoUrl = safePhoto(formData.get("photoUrl"));
 
   // Saved while the AI was still reading the photo: save now, and let the AI finish the details afterwards (flagged "Check details").
-  const finishWithAi = formData.get("aiPending") === "1" && photoUrl !== null && (await aiOffered());
+  const finishWithAi = formData.get("aiPending") === "1" && photoUrl !== null && (await aiOffered(user.id));
   const name = typedName ?? (finishWithAi ? UNTITLED_NAME : null);
   if (!name) return { error: "Give the item a name." };
   if (buyPrice === null) return { error: "Enter what you paid (0 if it was free)." };

@@ -17,9 +17,55 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   monthlyBudgetPounds: 10,
 };
 
+/**
+ * One person's AI allowance, set by the admin on their account.
+ * "default" follows the global monthly limit; "custom" uses its own number; "unlimited" has no per-person limit (the overall
+ * spend ceiling still applies); "none" switches AI off for that person only.
+ */
+export const AI_ACCESS_MODES = ["default", "custom", "unlimited", "none"] as const;
+export type AiAccessMode = (typeof AI_ACCESS_MODES)[number];
+export type UserAiAccess = { mode: AiAccessMode; limit: number | null };
+export const DEFAULT_USER_AI_ACCESS: UserAiAccess = { mode: "default", limit: null };
+
+export const AI_ACCESS_LABEL: Record<AiAccessMode, string> = {
+  default: "Default",
+  custom: "Custom limit",
+  unlimited: "Unlimited",
+  none: "No AI",
+};
+
+export const isAiAccessMode = (v: unknown): v is AiAccessMode => typeof v === "string" && (AI_ACCESS_MODES as readonly string[]).includes(v);
+
+/** How many suggestions this person may use a month: a number, or null for no per-person limit. Zero means none at all. */
+export function effectiveAiLimit(access: UserAiAccess, settings: AiSettings): number | null {
+  if (access.mode === "none") return 0;
+  if (access.mode === "unlimited") return null;
+  if (access.mode === "custom" && access.limit !== null) return access.limit;
+  return settings.monthlyLimitPerUser;
+}
+
+/** A short plain-English line for the admin, like "Default (200 a month)". */
+export function describeAiAccess(access: UserAiAccess, settings: AiSettings): string {
+  if (access.mode === "none") return "No AI";
+  if (access.mode === "unlimited") return "Unlimited";
+  const n = effectiveAiLimit(access, settings);
+  return `${access.mode === "custom" ? "Custom" : "Default"} (${n} a month)`;
+}
+
+/** Reads the admin's form (a mode, and a number when the mode is "custom") into a stored allowance, or says what's wrong. */
+export function parseAiAccess(modeRaw: unknown, limitRaw: unknown): { ok: true; access: UserAiAccess } | { ok: false; error: string } {
+  if (!isAiAccessMode(modeRaw)) return { ok: false, error: "Pick one of the options." };
+  if (modeRaw !== "custom") return { ok: true, access: { mode: modeRaw, limit: null } };
+  const n = Number(limitRaw);
+  if (limitRaw === "" || limitRaw === null || limitRaw === undefined || !Number.isInteger(n)) return { ok: false, error: "The limit must be a whole number." };
+  if (n < 1) return { ok: false, error: "The limit must be at least 1. Choose No AI to switch it off." };
+  if (n > 100000) return { ok: false, error: "The limit can't be more than 100,000. Choose Unlimited instead." };
+  return { ok: true, access: { mode: "custom", limit: n } };
+}
+
 export type AiDecision =
   | { ok: true }
-  | { ok: false; reason: "off" | "no_key" | "user_limit" | "budget"; message: string };
+  | { ok: false; reason: "off" | "no_key" | "user_off" | "user_limit" | "budget"; message: string };
 
 const UNAVAILABLE = "Photo suggestions aren't available right now. You can still fill the details in yourself.";
 
@@ -29,12 +75,16 @@ export function decideAi(input: {
   keyPresent: boolean;
   userUsesThisMonth: number;
   spentMicroUsdThisMonth: number;
+  /** This person's own allowance. Left out, they follow the default. */
+  userAccess?: UserAiAccess;
 }): AiDecision {
   const { settings, keyPresent, userUsesThisMonth, spentMicroUsdThisMonth } = input;
+  const userLimit = effectiveAiLimit(input.userAccess ?? DEFAULT_USER_AI_ACCESS, settings);
   if (!settings.enabled) return { ok: false, reason: "off", message: UNAVAILABLE };
   if (!keyPresent) return { ok: false, reason: "no_key", message: UNAVAILABLE };
+  if (userLimit === 0) return { ok: false, reason: "user_off", message: UNAVAILABLE };
   if (microUsdToPounds(spentMicroUsdThisMonth) >= settings.monthlyBudgetPounds) return { ok: false, reason: "budget", message: UNAVAILABLE };
-  if (userUsesThisMonth >= settings.monthlyLimitPerUser) {
+  if (userLimit !== null && userUsesThisMonth >= userLimit) {
     return { ok: false, reason: "user_limit", message: "You've used all of this month's photo suggestions. They come back on the 1st. You can still fill the details in yourself." };
   }
   return { ok: true };

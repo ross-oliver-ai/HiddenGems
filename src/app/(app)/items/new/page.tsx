@@ -14,7 +14,7 @@ export default async function NewItemPage({ searchParams }: { searchParams: Prom
     db.select({ name: shops.name }).from(shops).where(and(eq(shops.userId, user.id), eq(shops.archived, false))).orderBy(asc(shops.name)),
     db.select({ id: categories.id, name: categories.name }).from(categories).where(and(eq(categories.userId, user.id), eq(categories.archived, false))).orderBy(asc(categories.name)),
     lastShopName(user.id),
-    aiOffered(),
+    aiOffered(user.id),
   ]);
   return (
     <div className="space-y-4">

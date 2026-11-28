@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
-import { changeEmailAction, createUserAction, resetPasswordAction, type AdminState } from "@/app/(app)/admin/users/actions";
+import { useActionState, useState } from "react";
+import { changeEmailAction, createUserAction, resetPasswordAction, setUserAiAction, type AdminState } from "@/app/(app)/admin/users/actions";
+import { AI_ACCESS_LABEL, AI_ACCESS_MODES, type AiAccessMode, type UserAiAccess } from "@/lib/ai-rules";
 import { SubmitButton } from "./SubmitButton";
 import { PasswordInput } from "./PasswordGenerator";
 
@@ -55,6 +56,29 @@ export function ChangeEmailAdminForm({ userId, email }: { userId: number; email:
       <input id={`email-${userId}`} name="email" type="email" inputMode="email" required autoComplete="off" className="field" defaultValue={email} />
       <Message state={state} />
       <SubmitButton className="btn-soft w-full" pendingText="Saving…">Change email</SubmitButton>
+    </form>
+  );
+}
+
+export function UserAiForm({ userId, access, summary, usedThisMonth }: { userId: number; access: UserAiAccess; summary: string; usedThisMonth: number }) {
+  const [state, action] = useActionState<AdminState, FormData>(setUserAiAction, {});
+  const [mode, setMode] = useState<AiAccessMode>(access.mode);
+  return (
+    <form action={action} className="space-y-2" data-user-ai>
+      <input type="hidden" name="userId" value={userId} />
+      <label className="label" htmlFor={`ai-${userId}`}>AI photo fill</label>
+      <p className="text-xs text-muted">{summary} · used {usedThisMonth} this month</p>
+      <select id={`ai-${userId}`} name="aiMode" value={mode} onChange={(e) => setMode(e.target.value as AiAccessMode)} className="field">
+        {AI_ACCESS_MODES.map((m) => <option key={m} value={m}>{AI_ACCESS_LABEL[m]}</option>)}
+      </select>
+      {mode === "custom" && (
+        <div>
+          <label className="label" htmlFor={`ai-limit-${userId}`}>Suggestions a month</label>
+          <input id={`ai-limit-${userId}`} name="aiLimit" type="number" inputMode="numeric" min={1} max={100000} defaultValue={access.limit ?? ""} required className="field" />
+        </div>
+      )}
+      <Message state={state} />
+      <SubmitButton className="btn-soft w-full" pendingText="Saving…">Save AI setting</SubmitButton>
     </form>
   );
 }
