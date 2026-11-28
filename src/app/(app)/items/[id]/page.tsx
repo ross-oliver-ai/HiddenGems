@@ -269,7 +269,6 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
 
       <Step title="Edit details">
         <ItemForm
-          mode="edit"
           shops={shopRows.map((x) => x.name)}
           categories={catRows}
           postalServices={postalRows}

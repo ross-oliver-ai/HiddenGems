@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { aiUsage, appSettings, users } from "@/db/schema";
 import { CONDITIONS } from "@/lib/items";
 import { isAiModel, costMicroUsd } from "@/lib/ai-pricing";
-import { DEFAULT_AI_SETTINGS, DEFAULT_USER_AI_ACCESS, buildPrompt, decideAi, isAiAccessMode, monthStart, parseSuggestion, SuggestionParseError, type AiSettings, type Suggestion, type UserAiAccess } from "@/lib/ai-rules";
+import { DEFAULT_AI_SETTINGS, DEFAULT_USER_AI_ACCESS, buildPrompt, decideAi, effectiveAiLimit, isAiAccessMode, monthStart, parseSuggestion, SuggestionParseError, type AiSettings, type Suggestion, type UserAiAccess } from "@/lib/ai-rules";
 import { askClaude, type AiImage } from "@/lib/ai-claude";
 
 /** The UK calendar date (YYYY-MM-DD) of a moment. */
@@ -45,6 +45,14 @@ export async function aiOffered(userId?: number): Promise<boolean> {
   if (!aiKeyPresent() || !(await getAiSettings()).enabled) return false;
   if (userId === undefined) return true;
   return (await getUserAiAccess(userId)).mode !== "none";
+}
+
+/** What the Add item wizard needs to know about this person: is AI on for them, and have they used up this month's suggestions? */
+export async function aiAllowance(userId: number, now: Date = new Date()): Promise<{ offered: boolean; usedUp: boolean }> {
+  if (!(await aiOffered(userId))) return { offered: false, usedUp: false };
+  const [settings, access, uses] = await Promise.all([getAiSettings(), getUserAiAccess(userId), userUsesThisMonth(userId, monthStart(londonDate(now)))]);
+  const limit = effectiveAiLimit(access, settings);
+  return { offered: true, usedUp: limit !== null && uses >= limit };
 }
 
 export type AiMonthSummary = { requests: number; failed: number; inputTokens: number; outputTokens: number; costMicroUsd: number };

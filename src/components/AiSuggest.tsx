@@ -70,19 +70,3 @@ export function useAiSuggest({
 
   return { working, note, retry: start };
 }
-
-/** The one line under the photos that says what the AI is doing. */
-export function AiSuggestStatus({ working, note, hasPhoto, retry }: { working: boolean; note: AiNote; hasPhoto: boolean; retry: () => void }) {
-  return (
-    <div className="min-h-5 text-sm" data-ai-suggest data-ai-working={working ? "1" : "0"}>
-      {working && <p role="status" className="font-bold text-primary">✨ Reading the photo… you can carry on and save.</p>}
-      {!working && note && (
-        <p role={note.ok ? "status" : "alert"} className={`font-semibold ${note.ok ? "text-success" : "text-danger"}`}>
-          {note.text}{" "}
-          {!note.ok && hasPhoto && <button type="button" onClick={retry} className="font-bold text-primary underline">Try again</button>}
-        </p>
-      )}
-      {!working && !note && !hasPhoto && <p className="text-muted">✨ Add the item photo and the details fill themselves in. A tag photo helps with brand and size.</p>}
-    </div>
-  );
-}
