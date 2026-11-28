@@ -642,6 +642,7 @@ When the **Help page**, **landing page**, **checklist captions** or **terms** ch
 | #56 | Per-person AI allowance: Default, Custom limit, Unlimited or No AI, set from each person's card on Manage users (shows this month's uses), enforced in `decideAi` and hidden from Add item for No AI. Migration `0016` |
 | #57 | The step-by-step Add item wizard replaces the single create form: camera first, Got a tag?, price keypad, Save and add next (the AI can finish in the background) or Check details now, a review screen with tappable rows and an Additional details list, and Add Manually. Falls back to the manual route when the AI is off, a person is on No AI, or they have used this month's suggestions. The edit form is unchanged. No migration |
 | #58 | Add item's first screen: the big box is now the one control, labelled **AI Photo Wizard** with a line saying what it does (the duplicate Take photo button is gone); **Add Manually** (capital M) sits under it with a line saying there is no photo reading. No migration |
+| #59 | Wording only: the AI Photo Wizard box says "Snap your hidden gem and let AI do the work." No other change, no migration |
 
 ---
 
