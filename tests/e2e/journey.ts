@@ -610,12 +610,44 @@ async function main() {
     await ai.page.goto(`${BASE}/items`);
     check("Items shows a Check details chip with the count, and the item carries the badge", (await body(ai.page)).includes("Check details (1)") && (await ai.page.locator("li:has-text('Untitled item')").innerText()).includes("Check details"));
     await ai.page.goto(`${BASE}/items?f=check`);
+    await ai.page.locator("ul li:has-text('Untitled item')").first().waitFor({ timeout: 15_000 });
     check("the Check details list shows only the flagged item", (await ai.page.locator("ul li").count()) === 1 && (await body(ai.page)).includes("Untitled item"));
     await ai.page.goto(`${BASE}/items/${early.id}`);
     await ai.page.click("[data-ai-check] button:has-text('Looks right')");
     await ai.page.waitForTimeout(1500);
     check("'Looks right' takes it off the list", (await pool.query("select ai_check from items where id=$1", [early.id])).rows[0].ai_check === false && (await ai.page.locator("[data-ai-check]").count()) === 0);
     await ai.ctx.close();
+
+    // --- The admin sets one person's AI allowance from their card on Users
+    const adAi = await signIn("admin@example.com", {}, "/admin");
+    await adAi.page.goto(`${BASE}/admin/users`);
+    const aiCard = adAi.page.locator("div.card:has-text('aifill@example.com')").first();
+    await aiCard.locator("[data-user-ai-details] summary").waitFor({ timeout: 15_000 });
+    check("each person's card shows their AI setting, starting on the default", (await aiCard.locator("[data-user-ai-details] summary").innerText()).includes("Default (200 a month)"));
+    await aiCard.locator("[data-user-ai-details] summary").click();
+    await aiCard.locator("[data-user-ai] select").selectOption("custom");
+    await aiCard.locator("[data-user-ai] input[name=aiLimit]").fill("0");
+    await aiCard.locator("[data-user-ai] button[type=submit]").click();
+    await adAi.page.waitForTimeout(1000);
+    check("a custom limit of 0 is not accepted (the browser stops it), and nothing changes", (await pool.query("select ai_access from users where id=$1", [aiUser.id])).rows[0].ai_access === "default");
+    await aiCard.locator("[data-user-ai] input[name=aiLimit]").fill("500");
+    await aiCard.locator("[data-user-ai] button[type=submit]").click();
+    await adAi.page.waitForTimeout(1500);
+    const custom = (await pool.query("select ai_access, ai_limit from users where id=$1", [aiUser.id])).rows[0];
+    check("a custom limit is saved for that person", custom.ai_access === "custom" && custom.ai_limit === 500, JSON.stringify(custom));
+    await aiCard.locator("[data-user-ai] select").selectOption("none");
+    check("the number box goes away when it isn't a custom limit", (await aiCard.locator("[data-user-ai] input[name=aiLimit]").count()) === 0);
+    await aiCard.locator("[data-user-ai] button[type=submit]").click();
+    await adAi.page.waitForTimeout(1500);
+    const none = (await pool.query("select ai_access, ai_limit from users where id=$1", [aiUser.id])).rows[0];
+    check("No AI is saved and clears the number", none.ai_access === "none" && none.ai_limit === null, JSON.stringify(none));
+    await adAi.ctx.close();
+    const noAi = await signIn("aifill@example.com");
+    await noAi.page.goto(`${BASE}/items/new`);
+    await noAi.page.waitForSelector("#buyPrice");
+    check("someone switched to No AI gets Add item with no AI at all, while the global switch is still on", (await noAi.page.locator("input[name=aiPending]").count()) === 0);
+    await noAi.ctx.close();
+    await pool.query("update users set ai_access='default', ai_limit=null where id=$1", [aiUser.id]);
     await pool.query("update app_settings set ai_enabled = false where id = 1");
 
     // --- Signed out ---

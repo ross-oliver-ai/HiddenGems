@@ -1,9 +1,9 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { aiUsage, appSettings } from "@/db/schema";
+import { aiUsage, appSettings, users } from "@/db/schema";
 import { CONDITIONS } from "@/lib/items";
 import { isAiModel, costMicroUsd } from "@/lib/ai-pricing";
-import { DEFAULT_AI_SETTINGS, buildPrompt, decideAi, monthStart, parseSuggestion, SuggestionParseError, type AiSettings, type Suggestion } from "@/lib/ai-rules";
+import { DEFAULT_AI_SETTINGS, DEFAULT_USER_AI_ACCESS, buildPrompt, decideAi, isAiAccessMode, monthStart, parseSuggestion, SuggestionParseError, type AiSettings, type Suggestion, type UserAiAccess } from "@/lib/ai-rules";
 import { askClaude, type AiImage } from "@/lib/ai-claude";
 
 /** The UK calendar date (YYYY-MM-DD) of a moment. */
@@ -33,9 +33,18 @@ export async function saveAiSettings(s: AiSettings): Promise<void> {
 
 export const aiKeyPresent = () => Boolean(process.env.ANTHROPIC_API_KEY);
 
-/** Is the button worth showing? (The route still checks every limit.) */
-export async function aiOffered(): Promise<boolean> {
-  return aiKeyPresent() && (await getAiSettings()).enabled;
+/** One person's AI allowance, as the admin set it (the default unless they changed it). */
+export async function getUserAiAccess(userId: number): Promise<UserAiAccess> {
+  const [row] = await db.select({ mode: users.aiAccess, limit: users.aiLimit }).from(users).where(eq(users.id, userId));
+  if (!row || !isAiAccessMode(row.mode)) return DEFAULT_USER_AI_ACCESS;
+  return { mode: row.mode, limit: row.limit };
+}
+
+/** Is the button worth showing? (The route still checks every limit.) Pass the person to hide it from anyone the admin has switched AI off for. */
+export async function aiOffered(userId?: number): Promise<boolean> {
+  if (!aiKeyPresent() || !(await getAiSettings()).enabled) return false;
+  if (userId === undefined) return true;
+  return (await getUserAiAccess(userId)).mode !== "none";
 }
 
 export type AiMonthSummary = { requests: number; failed: number; inputTokens: number; outputTokens: number; costMicroUsd: number };
@@ -53,6 +62,17 @@ export async function aiMonthSummary(now: Date = new Date()): Promise<AiMonthSum
     .from(aiUsage)
     .where(gte(aiUsage.createdAt, since));
   return r;
+}
+
+/** How many suggestions each person has used so far this month (people with none are left out). */
+export async function aiUsesByUser(now: Date = new Date()): Promise<Map<number, number>> {
+  const since = monthStart(londonDate(now));
+  const rows = await db
+    .select({ userId: aiUsage.userId, n: sql<number>`count(*)::int` })
+    .from(aiUsage)
+    .where(gte(aiUsage.createdAt, since))
+    .groupBy(aiUsage.userId);
+  return new Map(rows.map((r) => [r.userId, r.n]));
 }
 
 async function userUsesThisMonth(userId: number, since: Date): Promise<number> {
@@ -73,9 +93,9 @@ export async function suggestDetails(
   const apiKey = "apiKey" in deps ? deps.apiKey : process.env.ANTHROPIC_API_KEY;
   const since = monthStart(londonDate(now));
   const settings = await getAiSettings();
-  const [mine, spent] = await Promise.all([userUsesThisMonth(input.userId, since), aiMonthSummary(now)]);
+  const [mine, spent, userAccess] = await Promise.all([userUsesThisMonth(input.userId, since), aiMonthSummary(now), getUserAiAccess(input.userId)]);
 
-  const decision = decideAi({ settings, keyPresent: Boolean(apiKey), userUsesThisMonth: mine, spentMicroUsdThisMonth: spent.costMicroUsd });
+  const decision = decideAi({ settings, keyPresent: Boolean(apiKey), userUsesThisMonth: mine, spentMicroUsdThisMonth: spent.costMicroUsd, userAccess });
   if (!decision.ok) return { ok: false, status: decision.reason === "user_limit" ? 429 : 503, message: decision.message };
 
   const lists = { categories: input.categories, conditions: CONDITIONS };

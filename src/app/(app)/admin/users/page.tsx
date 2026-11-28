@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
-import { ChangeEmailAdminForm, CreateUserForm, ResetPasswordForm } from "@/components/AdminForms";
+import { ChangeEmailAdminForm, CreateUserForm, ResetPasswordForm, UserAiForm } from "@/components/AdminForms";
+import { aiUsesByUser, getAiSettings } from "@/lib/ai-service";
+import { describeAiAccess, isAiAccessMode, type UserAiAccess } from "@/lib/ai-rules";
 import { entitlement } from "@/lib/billing";
 import { PlanBadge } from "@/components/PlanBadge";
 import { NO_ACTIVITY, PLAN_GROUP_LABEL, agoLabel, planGroup, type PlanGroup } from "@/lib/usage";
@@ -12,12 +14,14 @@ const SHOWS = ["all", "trial", "paid", "failed", "readonly", "free", "unconfirme
 type Show = (typeof SHOWS)[number];
 const SHOW_LABEL: Record<Show, string> = { all: "All", ...PLAN_GROUP_LABEL, unconfirmed: "Not confirmed", noitems: "No items yet" };
 
+const aiAccessOf = (u: { aiAccess: string; aiLimit: number | null }): UserAiAccess => ({ mode: isAiAccessMode(u.aiAccess) ? u.aiAccess : "default", limit: u.aiLimit });
+
 export default async function AdminUsersPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const admin = await requireAdmin();
   const sp = await searchParams;
   const show: Show = (SHOWS as readonly string[]).includes(sp.show ?? "") ? (sp.show as Show) : "all";
   const now = new Date();
-  const [everyone, activity] = await Promise.all([loadUsers(), loadActivity()]);
+  const [everyone, activity, aiSettings, aiUses] = await Promise.all([loadUsers(), loadActivity(), getAiSettings(), aiUsesByUser(now)]);
   everyone.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id); // newest first
   const sellers = everyone.filter((u) => u.role !== "admin");
   const matches = (u: (typeof everyone)[number], s: Show) =>
@@ -83,6 +87,12 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
                 {u.mustChangePassword && !u.disabled && <span className="rounded-full bg-warning/15 px-2.5 py-1 text-warning">Temp password</span>}
               </div>
             </div>
+            <details className="group" data-user-ai-details>
+              <summary className="btn-soft cursor-pointer list-none">AI photo fill: {describeAiAccess(aiAccessOf(u), aiSettings)}</summary>
+              <div className="mt-3">
+                <UserAiForm userId={u.id} access={aiAccessOf(u)} summary={describeAiAccess(aiAccessOf(u), aiSettings)} usedThisMonth={aiUses.get(u.id) ?? 0} />
+              </div>
+            </details>
             {u.id !== admin.id && (
               <details className="group">
                 <summary className="btn-soft cursor-pointer list-none">Manage</summary>

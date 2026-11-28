@@ -10,6 +10,7 @@ import { hashPassword } from "@/lib/password";
 import { seedUserDefaults } from "@/lib/defaults";
 import { DAY_MS, trialDays, trialEnd } from "@/lib/billing";
 import { applyEmailChange } from "@/lib/emailChange";
+import { parseAiAccess } from "@/lib/ai-rules";
 
 export type AdminState = { error?: string; ok?: string; values?: { name: string; email: string } };
 
@@ -126,4 +127,20 @@ export async function changeEmailAction(_prev: AdminState, formData: FormData): 
   if (!result.ok) return { error: result.reason === "taken" ? "An account with that email already exists." : "Unknown user." };
   revalidatePath("/admin/users");
   return { ok: `Email changed to ${parsed.data}. They sign in with it from now on.` };
+}
+
+/** Sets one person's AI photo-fill allowance: the default, their own limit, unlimited, or none. Takes effect on their next photo. */
+export async function setUserAiAction(_prev: AdminState, formData: FormData): Promise<AdminState> {
+  await requireAdmin();
+  const id = Number(formData.get("userId"));
+  if (!Number.isInteger(id)) return { error: "Unknown user." };
+  const parsed = parseAiAccess(formData.get("aiMode"), formData.get("aiLimit"));
+  if (!parsed.ok) return { error: parsed.error };
+
+  const [target] = await db.select({ id: users.id }).from(users).where(eq(users.id, id));
+  if (!target) return { error: "Unknown user." };
+  await db.update(users).set({ aiAccess: parsed.access.mode, aiLimit: parsed.access.limit }).where(eq(users.id, id));
+  revalidatePath("/admin/users");
+  revalidatePath("/items/new");
+  return { ok: "Saved. It applies from their next photo." };
 }

@@ -3,7 +3,7 @@ import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { dbSkipReason, pointAppAtTestDatabase, resetAndMigrate } from "./helpers/testdb";
 import { AI_MODELS, costMicroUsd, microUsdToPounds, poundsLabel } from "@/lib/ai-pricing";
-import { DEFAULT_AI_SETTINGS, buildPrompt, decideAi, monthStart, parseSuggestion, type AiSettings } from "@/lib/ai-rules";
+import { DEFAULT_AI_SETTINGS, buildPrompt, decideAi, describeAiAccess, effectiveAiLimit, monthStart, parseAiAccess, parseSuggestion, type AiSettings } from "@/lib/ai-rules";
 import { AiUnavailableError, askClaude } from "@/lib/ai-claude";
 import { CONDITIONS } from "@/lib/items";
 
@@ -53,6 +53,55 @@ describe("decideAi()", () => {
     assert.deepEqual(decideAi({ ...ok, spentMicroUsdThisMonth: justUnder }), { ok: true });
     const d = decideAi({ ...ok, spentMicroUsdThisMonth: Math.ceil((10 / 0.77) * 1_000_000) });
     assert.ok(!d.ok && d.reason === "budget" && !/£|budget|spend/i.test(d.message));
+  });
+});
+
+describe("one person's AI allowance", () => {
+  const ok = { settings: on, keyPresent: true, userUsesThisMonth: 0, spentMicroUsdThisMonth: 0 };
+  it("follows the default limit unless the admin says otherwise", () => {
+    assert.equal(effectiveAiLimit({ mode: "default", limit: null }, on), 200);
+    assert.deepEqual(decideAi({ ...ok, userUsesThisMonth: 199, userAccess: { mode: "default", limit: null } }), { ok: true });
+    const d = decideAi({ ...ok, userUsesThisMonth: 200, userAccess: { mode: "default", limit: null } });
+    assert.ok(!d.ok && d.reason === "user_limit");
+  });
+  it("uses their own number for a custom limit, higher or lower than the default", () => {
+    assert.deepEqual(decideAi({ ...ok, userUsesThisMonth: 300, userAccess: { mode: "custom", limit: 500 } }), { ok: true });
+    const d = decideAi({ ...ok, userUsesThisMonth: 5, userAccess: { mode: "custom", limit: 5 } });
+    assert.ok(!d.ok && d.reason === "user_limit");
+  });
+  it("has no per-person limit when unlimited", () => {
+    assert.equal(effectiveAiLimit({ mode: "unlimited", limit: null }, on), null);
+    assert.deepEqual(decideAi({ ...ok, userUsesThisMonth: 100000, userAccess: { mode: "unlimited", limit: null } }), { ok: true });
+  });
+  it("still stops an unlimited person at the overall spend ceiling", () => {
+    const d = decideAi({ ...ok, spentMicroUsdThisMonth: Math.ceil((10 / 0.77) * 1_000_000), userAccess: { mode: "unlimited", limit: null } });
+    assert.ok(!d.ok && d.reason === "budget");
+  });
+  it("switches AI off for just that person, with the same quiet message as other outages", () => {
+    const d = decideAi({ ...ok, userAccess: { mode: "none", limit: null } });
+    assert.ok(!d.ok && d.reason === "user_off" && !/limit|admin/i.test(d.message));
+  });
+  it("describes each setting in plain words for the admin", () => {
+    assert.equal(describeAiAccess({ mode: "default", limit: null }, on), "Default (200 a month)");
+    assert.equal(describeAiAccess({ mode: "custom", limit: 500 }, on), "Custom (500 a month)");
+    assert.equal(describeAiAccess({ mode: "unlimited", limit: null }, on), "Unlimited");
+    assert.equal(describeAiAccess({ mode: "none", limit: null }, on), "No AI");
+  });
+  it("reads the admin's form: a number only matters for a custom limit", () => {
+    assert.deepEqual(parseAiAccess("default", "50"), { ok: true, access: { mode: "default", limit: null } });
+    assert.deepEqual(parseAiAccess("unlimited", ""), { ok: true, access: { mode: "unlimited", limit: null } });
+    assert.deepEqual(parseAiAccess("none", ""), { ok: true, access: { mode: "none", limit: null } });
+    assert.deepEqual(parseAiAccess("custom", "500"), { ok: true, access: { mode: "custom", limit: 500 } });
+  });
+  it("rejects a bad mode or a bad custom number", () => {
+    assert.equal(parseAiAccess("everything", "").ok, false);
+    assert.equal(parseAiAccess("custom", "").ok, false);
+    assert.equal(parseAiAccess("custom", "abc").ok, false);
+    assert.equal(parseAiAccess("custom", "2.5").ok, false);
+    const zero = parseAiAccess("custom", "0");
+    assert.ok(!zero.ok && /No AI/.test(zero.error));
+    assert.equal(parseAiAccess("custom", "-3").ok, false);
+    assert.equal(parseAiAccess("custom", "100001").ok, false);
   });
 });
 
@@ -245,6 +294,76 @@ describe("suggesting details (database)", { skip: dbSkipReason }, () => {
     const r = await run({ ask: async () => { throw new AiUnavailableError("AI service answered 529"); } });
     assert.ok(!r.ok && r.status === 502 && !/529/.test(r.message));
     assert.equal((await rows()).length, 0);
+  });
+
+  it("a new account follows the default, and each person's own setting is read back", async () => {
+    assert.deepEqual(await svc.getUserAiAccess(userId), { mode: "default", limit: null });
+    await dbm.pool.query("update users set ai_access='custom', ai_limit=500 where id=$1", [userId]);
+    assert.deepEqual(await svc.getUserAiAccess(userId), { mode: "custom", limit: 500 });
+    assert.deepEqual(await svc.getUserAiAccess(otherId), { mode: "default", limit: null });
+    assert.deepEqual(await svc.getUserAiAccess(999999), { mode: "default", limit: null }, "an unknown person just gets the default");
+  });
+
+  it("a custom limit replaces the default for that person only", async () => {
+    await svc.saveAiSettings({ ...on, monthlyLimitPerUser: 1 });
+    await dbm.pool.query("update users set ai_access='custom', ai_limit=3 where id=$1", [userId]);
+    assert.ok((await run()).ok);
+    assert.ok((await run()).ok);
+    assert.ok((await run()).ok);
+    const fourth = await run();
+    assert.ok(!fourth.ok && fourth.status === 429);
+    assert.ok((await run({ userId: otherId })).ok);
+    const second = await run({ userId: otherId });
+    assert.ok(!second.ok && second.status === 429, "someone on the default stops at 1");
+  });
+
+  it("unlimited goes past the default limit, but still stops at the spend ceiling", async () => {
+    await svc.saveAiSettings({ ...on, monthlyLimitPerUser: 1, monthlyBudgetPounds: 1 });
+    await dbm.pool.query("update users set ai_access='unlimited' where id=$1", [userId]);
+    assert.ok((await run()).ok);
+    assert.ok((await run()).ok);
+    await dbm.pool.query("insert into ai_usage (user_id, created_at, model, cost_micro_usd) values ($1, '2026-11-10T12:00:00Z', 'claude-haiku-5-5', 1400000)", [otherId]);
+    const r = await run();
+    assert.ok(!r.ok && r.status === 503);
+  });
+
+  it("No AI sends nothing to the AI for that person and records nothing", async () => {
+    await svc.saveAiSettings(on);
+    await dbm.pool.query("update users set ai_access='none' where id=$1", [userId]);
+    let called = false;
+    const r = await run({ ask: async () => { called = true; return good(); } });
+    assert.ok(!r.ok && r.status === 503);
+    assert.equal(called, false);
+    assert.equal((await rows()).length, 0);
+    assert.ok((await run({ userId: otherId })).ok, "other people are unaffected");
+  });
+
+  it("hides the AI tile from someone switched to No AI, and from no one else", async () => {
+    const saved = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = "sk-test";
+    try {
+      await svc.saveAiSettings(on);
+      assert.equal(await svc.aiOffered(userId), true);
+      await dbm.pool.query("update users set ai_access='none' where id=$1", [userId]);
+      assert.equal(await svc.aiOffered(userId), false);
+      assert.equal(await svc.aiOffered(otherId), true);
+      assert.equal(await svc.aiOffered(), true, "without a person it only checks the global switch");
+      await svc.saveAiSettings({ ...on, enabled: false });
+      assert.equal(await svc.aiOffered(otherId), false);
+    } finally {
+      if (saved === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved;
+    }
+  });
+
+  it("counts this month's uses per person for the admin list", async () => {
+    await svc.saveAiSettings(on);
+    await run();
+    await run();
+    await run({ userId: otherId });
+    await dbm.pool.query("insert into ai_usage (user_id, created_at, model) values ($1, '2026-10-30T12:00:00Z', 'claude-haiku-5-5')", [userId]);
+    const m = await svc.aiUsesByUser(NOW);
+    assert.equal(m.get(userId), 2);
+    assert.equal(m.get(otherId), 1);
   });
 
   it("sums the month for the admin figures and ignores earlier months", async () => {

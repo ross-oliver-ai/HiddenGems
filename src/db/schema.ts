@@ -50,6 +50,9 @@ export const users = pgTable(
     staleAfterDays: integer("stale_after_days").notNull().default(30),
     // Null = signed up themselves and hasn't confirmed their email yet (accounts made by the admin are confirmed on creation)
     emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+    // This person's AI photo-fill allowance, set by the admin: default | custom | unlimited | none. aiLimit is used only for "custom".
+    aiAccess: text("ai_access").notNull().default("default"),
+    aiLimit: integer("ai_limit"),
     // Billing. None of this is enforced unless BILLING_ENABLED=true in Vercel.
     // "Free forever" accounts (e.g. the first testers) are never locked.
     billingExempt: boolean("billing_exempt").notNull().default(false),
