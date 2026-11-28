@@ -156,7 +156,7 @@ async function main() {
     check("'Add your first find' points at the first control on the Add item screen", (await ring.count()) === 1 && (await covers("add-item")));
     await page.goto(`${BASE}/items/new`);
     await page.waitForSelector("[data-wizard]");
-    check("with the AI off, Add item opens on the manual name screen, with no camera step or link", (await page.locator("[data-wizard-screen=m-name]").count()) === 1 && (await page.locator("button:has-text('Use the camera instead')").count()) === 0 && (await page.locator("button:has-text('Take photo')").count()) === 0);
+    check("with the AI off, Add item opens on the manual name screen, with no camera step or link", (await page.locator("[data-wizard-screen=m-name]").count()) === 1 && (await page.locator("button:has-text('Use the camera instead')").count()) === 0 && (await page.locator("[data-ai-wizard]").count()) === 0);
     await page.fill("#wizard-name", "Journey boots");
     await page.click("[data-wizard-next]");
     await page.click("[data-price-buttons] button:has-text('£5')");
@@ -299,6 +299,8 @@ async function main() {
     const undone = (await pool.query("select status, posted_at from items where id=$1", [id])).rows[0];
     check("Undo puts it back to 'sold' with no posted date", undone.status === "sold" && undone.posted_at === null, JSON.stringify(undone));
     await page.goto(`${BASE}/items`);
+    await page.locator("a[href^='/items?f=']").first().waitFor({ state: "visible", timeout: 15_000 }); // measure only once the page has replaced its loading placeholder
+    await page.waitForTimeout(300);
     const chipBoxes = await page.locator("a[href^='/items?f=']").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
     check("the filter chips wrap onto several rows instead of scrolling", new Set(chipBoxes).size >= 2, JSON.stringify(chipBoxes));
 
@@ -593,7 +595,7 @@ async function main() {
     await ai.page.goto(`${BASE}/items/new`);
     await screen("photo");
     await ai.page.waitForTimeout(800);
-    check("with AI on, + opens the camera step, with Add manually under Take photo", (await ai.page.locator("button:has-text('Take photo')").count()) === 1 && (await ai.page.locator("button:has-text('Add manually')").count()) === 1);
+    check("with AI on, + opens the camera step, with the AI Photo Wizard box and an Add Manually button under it", (await ai.page.locator("[data-ai-wizard]").count()) === 1 && (await ai.page.locator("button:has-text('Add Manually')").count()) === 1);
     await photo();
     await screen("tag");
     await ai.page.waitForTimeout(1500); // let the first read finish before the tag photo
@@ -675,9 +677,9 @@ async function main() {
     await ai.page.waitForSelector("[data-wizard-banner]", { timeout: 15_000 });
     const unreviewed = (await pool.query("select name, ai_check from items where user_id=$1 and buy_price=8", [aiUser.id])).rows[0];
     check("saving from the price step after the AI has finished keeps its answers and flags 'Check details'", unreviewed && unreviewed.name === "Black corduroy jacket" && unreviewed.ai_check === true, JSON.stringify(unreviewed));
-    await ai.page.click("button:has-text('Add manually')");
+    await ai.page.click("button:has-text('Add Manually')");
     await ai.page.waitForSelector("[data-wizard-screen=m-name]");
-    check("'Add manually' switches to the name screen, which offers the camera back", (await ai.page.locator("button:has-text('Use the camera instead')").count()) === 1);
+    check("'Add Manually' switches to the name screen, which offers the camera back", (await ai.page.locator("button:has-text('Use the camera instead')").count()) === 1);
     await ai.ctx.close();
 
     // --- The admin sets one person's AI allowance from their card on Users
@@ -707,7 +709,7 @@ async function main() {
     const noAi = await signIn("aifill@example.com");
     await noAi.page.goto(`${BASE}/items/new`);
     await noAi.page.waitForSelector("[data-wizard-screen=m-name]");
-    check("someone switched to No AI starts on the manual name screen with no camera link, while the global switch is still on", (await noAi.page.locator("button:has-text('Use the camera instead')").count()) === 0 && (await noAi.page.locator("button:has-text('Take photo')").count()) === 0 && (await noAi.page.locator("[data-ai-used-up]").count()) === 0);
+    check("someone switched to No AI starts on the manual name screen with no camera link, while the global switch is still on", (await noAi.page.locator("button:has-text('Use the camera instead')").count()) === 0 && (await noAi.page.locator("[data-ai-wizard]").count()) === 0 && (await noAi.page.locator("[data-ai-used-up]").count()) === 0);
     await noAi.ctx.close();
     await pool.query("update users set ai_access='default', ai_limit=null where id=$1", [aiUser.id]);
     await pool.query("update app_settings set ai_enabled = false where id = 1");

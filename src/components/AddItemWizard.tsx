@@ -19,7 +19,7 @@ type Screen = "photo" | "tag" | "price" | "reading" | "review" | "m-name" | "m-w
 type Edit = "name" | "brand" | "size" | "notes" | "category" | "condition" | "where" | "bought" | "paid" | "photo";
 
 /**
- * The step-by-step Add item screen. Camera first (the AI reads the photos by itself), or "Add manually" for one question at a time.
+ * The step-by-step Add item screen. Camera first (the AI reads the photos by itself), or "Add Manually" for one question at a time.
  * `ai`: "on" = the AI route is available, "used-up" = they have used this month's suggestions, "off" = no AI for them (so it opens on the manual route).
  */
 export function AddItemWizard({ categories, shops, lastShop, today, ai }: { categories: Cat[]; shops: string[]; lastShop: string; today: string; ai: "on" | "off" | "used-up" }) {
@@ -318,19 +318,22 @@ export function AddItemWizard({ categories, shops, lastShop, today, ai }: { cate
           <h1 className="text-3xl font-extrabold leading-tight tracking-tight">Take a photo of the item</h1>
           <button
             type="button"
+            data-tour="add-item"
+            data-ai-wizard
             onClick={() => itemInput.current?.click()}
-            className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-border bg-surface-2 text-muted"
-            aria-label="Take a photo of the item"
+            className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-primary bg-primary-soft px-6 text-center"
+            aria-label="AI Photo Wizard: take a photo of the item"
           >
             <span className="text-6xl" aria-hidden>📷</span>
-            <span className="font-bold">Tap to open the camera</span>
+            <span className="text-2xl font-extrabold text-primary">✨ AI Photo Wizard</span>
+            <span className="font-semibold text-muted">Tap to take a photo. The AI reads it and fills in the details for you.</span>
           </button>
           {errorLine(error)}
-          <button type="button" data-tour="add-item" onClick={() => itemInput.current?.click()} className="btn min-h-14 w-full text-lg">📷 Take photo</button>
-          <div className="flex gap-3">
-            <button type="button" onClick={startManual} className="btn-soft min-h-14 flex-1 text-lg">Add manually</button>
-            {count > 0 && <button type="button" onClick={leave} className="btn-soft min-h-14 flex-1 text-lg" data-wizard-finish>Finished ({count})</button>}
+          <div className="space-y-1.5">
+            <button type="button" onClick={startManual} className="btn-soft min-h-14 w-full text-lg">Add Manually</button>
+            <p className="text-center text-sm font-semibold text-muted">No photo reading. You type in the details yourself.</p>
           </div>
+          {count > 0 && <button type="button" onClick={leave} className="min-h-12 w-full font-bold text-muted" data-wizard-finish>Finished ({count})</button>}
         </div>
       )}
 
