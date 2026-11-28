@@ -3,46 +3,22 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { del } from "@vercel/blob";
 import { db } from "@/db";
-import { items, platforms, shops } from "@/db/schema";
+import { items, platforms } from "@/db/schema";
 import { requireWritableUser } from "@/lib/auth";
-import { parseMoney, parseOptionalMoney, todayLondon } from "@/lib/format";
+import { parseMoney, parseOptionalMoney } from "@/lib/format";
 import { CONDITIONS } from "@/lib/items";
 import { cleanUrl, editListings, isHandover, type ListingEdit } from "@/lib/listings";
 import { blobPhotoUrl } from "@/lib/photo-url";
 import { readImageFile } from "@/lib/ai-image";
 import { fillItemInBackground } from "@/lib/ai-background";
-import { UNTITLED_NAME } from "@/lib/ai-rules";
 import { aiOffered } from "@/lib/ai-service";
+import { saveNewItem } from "@/lib/new-item";
+import { date, shopIdFor, str } from "@/lib/item-input";
 
 export type ItemState = { error?: string };
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const str = (v: FormDataEntryValue | null, max = 200) => {
-  const s = String(v ?? "").trim().slice(0, max);
-  return s || null;
-};
-const date = (v: FormDataEntryValue | null) => {
-  const s = String(v ?? "").trim();
-  return DATE_RE.test(s) && !Number.isNaN(Date.parse(s)) ? s : null;
-};
-
-async function shopIdFor(userId: number, name: string | null): Promise<number | null> {
-  if (!name) return null;
-  const [found] = await db
-    .select({ id: shops.id, archived: shops.archived })
-    .from(shops)
-    .where(and(eq(shops.userId, userId), sql`lower(${shops.name}) = lower(${name})`))
-    .limit(1);
-  if (found) {
-    if (found.archived) await db.update(shops).set({ archived: false }).where(eq(shops.id, found.id));
-    return found.id;
-  }
-  const [created] = await db.insert(shops).values({ userId: userId, name }).returning({ id: shops.id });
-  return created.id;
-}
 
 const safePhoto = (v: FormDataEntryValue | null) => blobPhotoUrl(v);
 
@@ -55,52 +31,21 @@ async function removeBlob(url: string | null | undefined) {
   }
 }
 
-export async function createItemAction(_prev: ItemState, formData: FormData): Promise<ItemState> {
+export type WizardSaveResult = { ok: true; id: number; flagged: boolean } | { ok: false; error: string };
+
+/** Saves a new item from the Add item wizard and tells it what happened (the wizard decides where to go next, so there is no redirect). */
+export async function createItemWizardAction(formData: FormData): Promise<WizardSaveResult> {
   const user = await requireWritableUser();
-  const typedName = str(formData.get("name"), 120);
-  const buyPrice = parseMoney(formData.get("buyPrice"));
-  const boughtAt = date(formData.get("boughtAt"));
-  const photoUrl = safePhoto(formData.get("photoUrl"));
+  const result = await saveNewItem(user.id, formData, await aiOffered(user.id));
+  if (!result.ok) return result;
 
-  // Saved while the AI was still reading the photo: save now, and let the AI finish the details afterwards (flagged "Check details").
-  const finishWithAi = formData.get("aiPending") === "1" && photoUrl !== null && (await aiOffered(user.id));
-  const name = typedName ?? (finishWithAi ? UNTITLED_NAME : null);
-  if (!name) return { error: "Give the item a name." };
-  if (buyPrice === null) return { error: "Enter what you paid (0 if it was free)." };
-  if (!boughtAt) return { error: "Choose the date you bought it." };
-  if (boughtAt > todayLondon()) return { error: "The buy date can't be in the future." };
-
-  const condition = str(formData.get("condition"));
-  const categoryId = Number(formData.get("categoryId")) || null;
-
-  const [created] = await db
-    .insert(items)
-    .values({
-      userId: user.id,
-      name,
-      buyPrice,
-      boughtAt,
-      shopId: await shopIdFor(user.id, str(formData.get("shop"), 60)),
-      categoryId,
-      brand: str(formData.get("brand"), 60),
-      size: str(formData.get("size"), 30),
-      condition: condition && CONDITIONS.includes(condition) ? condition : null,
-      notes: str(formData.get("notes"), 500),
-      photoUrl,
-      aiCheck: finishWithAi,
-      status: "bought",
-    })
-    .returning({ id: items.id });
-
-  if (finishWithAi) {
+  if (result.finishWithAi) {
     const tag = await readImageFile(formData.get("aiTag"));
-    after(() => fillItemInBackground({ userId: user.id, itemId: created.id, tag: tag === "bad" ? null : tag }));
+    after(() => fillItemInBackground({ userId: user.id, itemId: result.id, tag: tag === "bad" ? null : tag }));
   }
-
   revalidatePath("/items");
   revalidatePath("/");
-  if (formData.get("again")) redirect("/items/new?added=1");
-  redirect(`/items/${created.id}`);
+  return { ok: true, id: result.id, flagged: result.flagged };
 }
 
 export async function updateItemAction(_prev: ItemState, formData: FormData): Promise<ItemState> {

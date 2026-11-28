@@ -355,6 +355,30 @@ describe("suggesting details (database)", { skip: dbSkipReason }, () => {
     }
   });
 
+  it("tells the Add item wizard whether to start on the camera: AI off, on, or this month's suggestions used up", async () => {
+    const saved = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = "sk-test";
+    try {
+      assert.deepEqual(await svc.aiAllowance(userId, NOW), { offered: false, usedUp: false }, "off until an admin switches it on");
+      await svc.saveAiSettings({ ...on, monthlyLimitPerUser: 2 });
+      assert.deepEqual(await svc.aiAllowance(userId, NOW), { offered: true, usedUp: false });
+      const addUse = () => dbm.pool.query("insert into ai_usage (user_id, model, created_at) values ($1,'claude-haiku-5-5',$2)", [userId, NOW]);
+      await addUse();
+      assert.equal((await svc.aiAllowance(userId, NOW)).usedUp, false, "one of two used");
+      await addUse();
+      assert.deepEqual(await svc.aiAllowance(userId, NOW), { offered: true, usedUp: true });
+      assert.equal((await svc.aiAllowance(otherId, NOW)).usedUp, false, "someone else's uses don't count");
+      await dbm.pool.query("update users set ai_access='unlimited' where id=$1", [userId]);
+      assert.equal((await svc.aiAllowance(userId, NOW)).usedUp, false, "unlimited is never used up");
+      await dbm.pool.query("update users set ai_access='custom', ai_limit=5 where id=$1", [userId]);
+      assert.equal((await svc.aiAllowance(userId, NOW)).usedUp, false, "a higher custom limit");
+      await dbm.pool.query("update users set ai_access='none' where id=$1", [userId]);
+      assert.deepEqual(await svc.aiAllowance(userId, NOW), { offered: false, usedUp: false }, "No AI is simply off");
+    } finally {
+      if (saved === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved;
+    }
+  });
+
   it("counts this month's uses per person for the admin list", async () => {
     await svc.saveAiSettings(on);
     await run();

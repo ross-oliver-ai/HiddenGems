@@ -6,7 +6,7 @@
 /** What each spotlight points at, and the one line shown beside it. Keep the lines general ("fill in this step"), not tied to exact button wording. */
 export const TOURS = {
   fees: "Enter each platform's selling fee as a percentage, then save. Leave it at 0 if a platform doesn't charge you.",
-  "add-item": "Type what you bought. A name and a price are enough; everything else can wait.",
+  "add-item": "Tap here to add your first item. A photo or a name, and a price, are enough; everything else can wait.",
   "list-step": "Choose where you're selling it and your asking price to put it on sale.",
   "sell-step": "Fill in this step when it sells, and the profit shows up in Reports.",
 } as const;

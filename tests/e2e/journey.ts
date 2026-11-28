@@ -153,17 +153,28 @@ async function main() {
     await page.goto(`${BASE}/items/new?tour=add-item`);
     await ring.waitFor({ timeout: 10_000 }).catch(() => {});
     await page.waitForTimeout(900);
-    check("'Add your first find' points at the name field on the add form", (await ring.count()) === 1 && (await covers("add-item")));
+    check("'Add your first find' points at the first control on the Add item screen", (await ring.count()) === 1 && (await covers("add-item")));
     await page.goto(`${BASE}/items/new`);
-    check("the add form asks 'Where from' (not 'Charity shop')", (await page.locator("label[for=shop]").innerText()).trim() === "Where from" && !(await body(page)).includes("Charity shop"));
-    const startOptions = await page.locator("#shop option").allInnerTexts();
-    check("...and a new account's list starts with Car Boot, Charity Shop, Online Auction, Own Wardrobe (A to Z)", JSON.stringify(startOptions.slice(1, 5)) === JSON.stringify(["Car Boot", "Charity Shop", "Online Auction", "Own Wardrobe"]), JSON.stringify(startOptions));
-    await page.fill("#name", "Journey boots");
-    await page.fill("#buyPrice", "4");
-    await page.selectOption("#shop", { label: "Car Boot" });
-    await page.selectOption("#categoryId", { label: "Shoes" });
-    await page.click("button[type=submit]:has-text('Save')");
-    await page.waitForURL(/\/items(\/\d+)?$/, { timeout: 30_000 });
+    await page.waitForSelector("[data-wizard]");
+    check("with the AI off, Add item opens on the manual name screen, with no camera step or link", (await page.locator("[data-wizard-screen=m-name]").count()) === 1 && (await page.locator("button:has-text('Use the camera instead')").count()) === 0 && (await page.locator("button:has-text('Take photo')").count()) === 0);
+    await page.fill("#wizard-name", "Journey boots");
+    await page.click("[data-wizard-next]");
+    await page.click("[data-price-buttons] button:has-text('£5')");
+    await page.click("button[aria-label='Delete']");
+    await page.click("button[aria-label='4']");
+    check("the keypad edits the amount (£5, delete, 4 gives £4.00)", (await page.locator("[data-price-amount]").innerText()) === "£4.00");
+    await page.click("button:has-text('Next')");
+    await page.waitForSelector("[data-wizard-places]");
+    const startOptions = await page.locator("[data-wizard-places] button").allInnerTexts();
+    check("'Where from' lists Car Boot, Charity Shop, Online Auction, Own Wardrobe (A to Z) for a new account, and says 'Where from' (not 'Charity shop')", JSON.stringify(startOptions.slice(0, 4).map((t) => t.replace(/\s*✓$/, ""))) === JSON.stringify(["Car Boot", "Charity Shop", "Online Auction", "Own Wardrobe"]) && !(await body(page)).includes("Charity shop"), JSON.stringify(startOptions));
+    await page.click("[data-wizard-places] button:has-text('Car Boot')");
+    await page.waitForSelector("[data-wizard-screen=m-review]");
+    await page.click("[data-wizard-more] button");
+    await page.click("[data-row=Category]");
+    await page.click("[data-wizard-sheet] button:has-text('Shoes')");
+    check("the review screen shows what was entered, and the category chosen in its sheet", (await page.locator("[data-row=Name]").innerText()).includes("Journey boots") && (await page.locator("[data-row=Paid]").innerText()).includes("£4.00") && (await page.locator("[data-row=Where\\ from]").innerText()).includes("Car Boot") && (await page.locator("[data-row=Category]").innerText()).includes("Shoes"));
+    await page.click("[data-save=done]");
+    await page.waitForURL(/\/items\/\d+$/, { timeout: 30_000 });
     const { rows } = await pool.query("select id, status, buy_price from items where user_id=$1 and name='Journey boots'", [trial.id]);
     check("the new item is saved as 'to list' with the right price", rows.length === 1 && rows[0].status === "bought" && rows[0].buy_price === "4.00", JSON.stringify(rows));
     const id = rows[0]?.id;
@@ -176,7 +187,12 @@ async function main() {
     await page.waitForTimeout(900);
     check("'List it for sale' opens that item and points at its List it step", (await ring.count()) === 1 && (await covers("list-step")));
     await page.goto(`${BASE}/items/new`);
-    check("the next item starts on the same 'Where from' as the last one", (await page.inputValue("#shop")) === "Car Boot");
+    await page.fill("#wizard-name", "Second find");
+    await page.click("[data-wizard-next]");
+    await page.click("[data-price-buttons] button:has-text('£1')");
+    await page.click("button:has-text('Next')");
+    await page.waitForSelector("[data-wizard-places]");
+    check("the next item starts on the same 'Where from' as the last one", (await page.locator("[data-wizard-places] button[aria-pressed=true]").innerText()).includes("Car Boot"));
 
     const plat = async (name: string) => (await pool.query("select id from platforms where user_id=$1 and name=$2", [trial.id, name])).rows[0].id as number;
     const vinted = await plat("Vinted");
@@ -571,40 +587,68 @@ async function main() {
           : { name: "Black corduroy jacket", brand: null, size: null, categoryId: shoesId, condition: "Very good" } },
       });
     });
-    const photo = (n: number) => ai.page.locator("input[type=file]").nth(n).setInputFiles({ name: "p.png", mimeType: "image/png", buffer: png });
+    const photo = () => ai.page.locator("[data-item-photo-input]").setInputFiles({ name: "p.png", mimeType: "image/png", buffer: png });
+    const tagPhoto = () => ai.page.locator("[data-tag-photo-input]").setInputFiles({ name: "t.png", mimeType: "image/png", buffer: png });
+    const screen = (name: string) => ai.page.waitForSelector(`[data-wizard-screen=${name}]`, { timeout: 15_000 });
     await ai.page.goto(`${BASE}/items/new`);
-    check("with AI on, Add item has an Item tile and a Tag tile side by side", (await ai.page.locator("[data-tag-tile]").count()) === 1 && (await ai.page.locator("button[aria-label='Add item photo']").count()) === 1);
+    await screen("photo");
+    await ai.page.waitForTimeout(800);
+    check("with AI on, + opens the camera step, with Add manually under Take photo", (await ai.page.locator("button:has-text('Take photo')").count()) === 1 && (await ai.page.locator("button:has-text('Add manually')").count()) === 1);
+    await photo();
+    await screen("tag");
+    await ai.page.waitForTimeout(1500); // let the first read finish before the tag photo
+    check("taking the item photo moves on to 'Got a tag?' and starts the AI by itself", calls.join() === "1" && (await body(ai.page)).includes("Got a tag?"), `${calls}`);
+    await tagPhoto();
+    await screen("price");
     await ai.page.click("[data-price-buttons] button:has-text('£5')");
-    check("a quick price button fills the price", (await ai.page.inputValue("#buyPrice")) === "5.00");
-    await photo(0);
-    await ai.page.waitForFunction(() => document.querySelector("[data-ai-suggest]")?.textContent?.includes("Filled in"), null, { timeout: 15_000 });
-    check("adding the item photo starts the AI by itself and fills the name, category and condition", (await ai.page.inputValue("#name")) === "Black corduroy jacket" && (await ai.page.inputValue("#categoryId")) === String(shoesId) && (await ai.page.inputValue("#condition")) === "Very good" && calls.join() === "1", `${await ai.page.inputValue("#name")} ${calls}`);
-    await photo(1);
-    await ai.page.waitForFunction(() => document.querySelector("#size") && (document.querySelector("#size") as HTMLInputElement).value === "UK 10", null, { timeout: 15_000 });
-    check("adding the tag photo runs it again and fills brand and size, improving what the AI itself had put there", calls.join() === "1,2" && (await ai.page.inputValue("#brand")) === "Moschino Jeans" && (await ai.page.inputValue("#name")) === "Black Moschino Jeans corduroy jacket", `${calls}`);
-    await ai.page.click("button[type=submit]:has-text('Save item')");
+    check("a quick price chip fills the price", (await ai.page.locator("[data-price-amount]").innerText()) === "£5.00");
+    await ai.page.click("[data-check-now]");
+    await screen("review");
+    const rowText = (label: string) => ai.page.locator(`[data-row="${label}"]`).innerText();
+    check("the tag photo runs the AI again, filling brand and size and improving the name it had put there", calls.join() === "1,2" && (await rowText("Name")).includes("Black Moschino Jeans corduroy jacket") && (await rowText("Brand")).includes("Moschino Jeans") && (await rowText("Size")).includes("UK 10") && (await rowText("Category")).includes("Shoes") && (await rowText("Condition")).includes("Very good"), `${calls}`);
+    await ai.page.click("[data-save=done]");
     await ai.page.waitForURL(/\/items\/\d+$/, { timeout: 30_000 });
-    const filledRow = (await pool.query("select name, brand, size, ai_check from items where user_id=$1", [aiUser.id])).rows[0];
-    check("saving after the AI has finished keeps its answers and doesn't flag the item", filledRow.name === "Black Moschino Jeans corduroy jacket" && filledRow.size === "UK 10" && filledRow.ai_check === false, JSON.stringify(filledRow));
+    const filledRow = (await pool.query("select name, brand, size, ai_check, photo_url from items where user_id=$1", [aiUser.id])).rows[0];
+    check("saving after reviewing keeps its answers, keeps the photo and doesn't flag the item", filledRow.name === "Black Moschino Jeans corduroy jacket" && filledRow.size === "UK 10" && filledRow.ai_check === false && String(filledRow.photo_url).includes("blob.vercel-storage.com"), JSON.stringify(filledRow));
 
-    // typed values are never overwritten
+    // a name changed on the review screen is kept
+    slow = 300;
     await ai.page.goto(`${BASE}/items/new`);
-    await ai.page.fill("#buyPrice", "3");
-    await photo(0);
-    await ai.page.fill("#name", "My own name");
-    await ai.page.waitForFunction(() => document.querySelector("[data-ai-suggest]")?.textContent?.includes("Filled in"), null, { timeout: 15_000 });
-    check("a name typed while the AI is working is kept", (await ai.page.inputValue("#name")) === "My own name" && (await ai.page.inputValue("#condition")) === "Very good");
+    await screen("photo");
+    await ai.page.waitForTimeout(800); // let the page finish loading before choosing a photo
+    await photo();
+    await screen("tag");
+    await ai.page.click("[data-wizard-skip-tag]");
+    await ai.page.click("[data-price-buttons] button:has-text('£3')");
+    await ai.page.click("[data-check-now]");
+    await screen("review");
+    await ai.page.click("[data-row=Name]");
+    await ai.page.fill("[data-wizard-sheet] input", "My own name");
+    await ai.page.click("[data-wizard-sheet] button:has-text('Done')");
+    check("an edit sheet on the review screen changes the row", (await rowText("Name")).includes("My own name"));
+    await ai.page.click("[data-save=done]");
+    await ai.page.waitForURL(/\/items\/\d+$/, { timeout: 30_000 });
+    const typed = (await pool.query("select name, ai_check from items where user_id=$1 and buy_price=3", [aiUser.id])).rows[0];
+    check("...and is what gets saved", typed && typed.name === "My own name" && typed.ai_check === false, JSON.stringify(typed));
 
-    // saving before the AI has finished: saved at once as "Untitled item", flagged Check details
+    // saving before the AI has finished: saved at once as "Untitled item", flagged Check details, and the wizard carries on
     slow = 4000;
     await ai.page.goto(`${BASE}/items/new`);
-    await ai.page.fill("#buyPrice", "2");
-    await photo(0);
-    await ai.page.waitForSelector("[data-ai-working='1']");
-    await ai.page.click("button[type=submit]:has-text('Save item')");
-    await ai.page.waitForURL(/\/items\/\d+$/, { timeout: 30_000 });
+    await screen("photo");
+    await ai.page.waitForTimeout(800); // let the page finish loading before choosing a photo
+    await photo();
+    await screen("tag");
+    await ai.page.click("[data-wizard-skip-tag]");
+    await ai.page.click("[data-price-buttons] button:has-text('£2')");
+    await ai.page.click("[data-save=later]");
+    await ai.page.waitForSelector("[data-wizard-banner]", { timeout: 15_000 });
+    check("'Save and add next' while the AI is still reading saves at once and goes back to the camera", (await ai.page.locator("[data-wizard-screen=photo]").count()) === 1 && (await ai.page.locator("[data-wizard-banner]").innerText()).includes("Check details"));
     const early = (await pool.query("select id, name, ai_check from items where user_id=$1 and buy_price=2", [aiUser.id])).rows[0];
-    check("saving while the AI is still reading saves at once, with no name needed, flagged Check details", early && early.name === "Untitled item" && early.ai_check === true, JSON.stringify(early));
+    check("...with no name needed, flagged Check details", early && early.name === "Untitled item" && early.ai_check === true, JSON.stringify(early));
+    await ai.page.click("[data-wizard-finish]");
+    await ai.page.waitForURL(/\/items\?f=check/, { timeout: 15_000 });
+    check("'Finished' goes to the Check details list when something was left for the AI", ai.page.url().includes("f=check"), ai.page.url());
+    await ai.page.goto(`${BASE}/items/${early.id}`);
     await ai.page.locator("[data-ai-check]").waitFor({ timeout: 10_000 }).catch(() => {});
     check("the item page says the AI filled it in and offers 'Looks right'", (await ai.page.locator("[data-ai-check]").count()) === 1);
     await ai.page.goto(`${BASE}/items`);
@@ -616,6 +660,24 @@ async function main() {
     await ai.page.click("[data-ai-check] button:has-text('Looks right')");
     await ai.page.waitForTimeout(1500);
     check("'Looks right' takes it off the list", (await pool.query("select ai_check from items where id=$1", [early.id])).rows[0].ai_check === false && (await ai.page.locator("[data-ai-check]").count()) === 0);
+
+    // saving straight from the price step once the AI has finished (without opening the review): kept, but flagged
+    slow = 300;
+    await ai.page.goto(`${BASE}/items/new`);
+    await screen("photo");
+    await ai.page.waitForTimeout(800); // let the page finish loading before choosing a photo
+    await photo();
+    await screen("tag");
+    await ai.page.click("[data-wizard-skip-tag]");
+    await ai.page.waitForTimeout(1500);
+    await ai.page.click("[data-price-buttons] button:has-text('£8')");
+    await ai.page.click("[data-save=later]");
+    await ai.page.waitForSelector("[data-wizard-banner]", { timeout: 15_000 });
+    const unreviewed = (await pool.query("select name, ai_check from items where user_id=$1 and buy_price=8", [aiUser.id])).rows[0];
+    check("saving from the price step after the AI has finished keeps its answers and flags 'Check details'", unreviewed && unreviewed.name === "Black corduroy jacket" && unreviewed.ai_check === true, JSON.stringify(unreviewed));
+    await ai.page.click("button:has-text('Add manually')");
+    await ai.page.waitForSelector("[data-wizard-screen=m-name]");
+    check("'Add manually' switches to the name screen, which offers the camera back", (await ai.page.locator("button:has-text('Use the camera instead')").count()) === 1);
     await ai.ctx.close();
 
     // --- The admin sets one person's AI allowance from their card on Users
@@ -644,8 +706,8 @@ async function main() {
     await adAi.ctx.close();
     const noAi = await signIn("aifill@example.com");
     await noAi.page.goto(`${BASE}/items/new`);
-    await noAi.page.waitForSelector("#buyPrice");
-    check("someone switched to No AI gets Add item with no AI at all, while the global switch is still on", (await noAi.page.locator("input[name=aiPending]").count()) === 0);
+    await noAi.page.waitForSelector("[data-wizard-screen=m-name]");
+    check("someone switched to No AI starts on the manual name screen with no camera link, while the global switch is still on", (await noAi.page.locator("button:has-text('Use the camera instead')").count()) === 0 && (await noAi.page.locator("button:has-text('Take photo')").count()) === 0 && (await noAi.page.locator("[data-ai-used-up]").count()) === 0);
     await noAi.ctx.close();
     await pool.query("update users set ai_access='default', ai_limit=null where id=$1", [aiUser.id]);
     await pool.query("update app_settings set ai_enabled = false where id = 1");
