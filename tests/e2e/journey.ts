@@ -86,7 +86,8 @@ async function main() {
       const t = await body(vp);
       check("a signed-out visitor sees the landing page headline", /actually keep/i.test(t) && (await vp.locator("h1").count()) === 1, t.slice(0, 200));
       check("...with the price and the trial length", t.includes("Free for 30 days, then £3 a month"), t.slice(0, 400));
-      check("...and the questions people ask", (await vp.locator("details").count()) === 5);
+      check("...and the questions people ask", (await vp.locator("details").count()) === 9);
+      check("...including the AI photo reading, with its own section and a picture of the review screen", t.includes("Snap your hidden gem and let AI do the work") && (await vp.locator("[aria-label^=\"Example: after a photo, the AI\"]").count()) === 1 && t.includes("Does the AI always get it right?"));
       await vp.locator("details").first().locator("summary").click();
       check("...which open when tapped", (await vp.locator("details[open]").count()) === 1);
       await vp.getByRole("link", { name: "Sign in" }).first().click();
@@ -346,7 +347,7 @@ async function main() {
     await page.waitForURL(/\/help$/);
     await page.waitForSelector("text=How profit is worked out", { timeout: 15_000 }).catch(() => {}); // the page streams in after the loading placeholder
     const helpText = await body(page);
-    check("the Help page explains the stages, profit, fees and Undo", ["How an item moves", "How profit is worked out", "Set your fees first", "Tapped the wrong button?"].every((t) => helpText.includes(t)), helpText.slice(0, 200));
+    check("the Help page explains the stages, profit, fees and Undo", ["Adding an item", "How an item moves", "How profit is worked out", "Set your fees first", "Tapped the wrong button?"].every((t) => helpText.includes(t)), helpText.slice(0, 200));
     check("...showing a pill for every status", (await page.locator("span.rounded-full:text-is('Sold, to send')").count()) === 1 && helpText.includes("Waiting for money"));
     check("...with a Send feedback button that opens an email to hello@hiddengemsapp.co.uk", (await page.locator("a:has-text('Send feedback')").getAttribute("href")) === "mailto:hello@hiddengemsapp.co.uk?subject=Hidden%20Gems%20feedback");
 

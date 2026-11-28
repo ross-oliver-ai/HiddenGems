@@ -4,7 +4,7 @@ import { Logo } from "@/components/Logo";
 import { StatusPill } from "@/components/StatusPill";
 import { WaitlistForm } from "./WaitlistForm";
 import { GoalShowcase } from "./GoalShowcase";
-import { PlatformsMock, ProfitCard, ReportsMock, SendMock } from "./Mocks";
+import { AiMock, PlatformsMock, ProfitCard, ReportsMock, SendMock } from "./Mocks";
 import { signupsOpen } from "@/lib/email";
 import { priceLabel, trialDays } from "@/lib/billing";
 import type { ItemStatus } from "@/db/schema";
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 };
 
 const STEPS: { status: ItemStatus; title: string; text: string }[] = [
-  { status: "bought", title: "Add what you buy", text: "A photo, what you paid and where it came from. Three fields are all it needs." },
+  { status: "bought", title: "Snap it and add what you paid", text: "Take a photo and AI fills in the name, brand and size. Add what you paid and where it came from." },
   { status: "listed", title: "List it where you sell", text: "Pick the platforms and set a price for each. Drop a price later and the history is kept." },
   { status: "sold", title: "Sell it and post it", text: "Record what it sold for. It lands on your To send list until the parcel is on its way." },
   { status: "completed", title: "See what you kept", text: "Profit on every item, after what you paid, fees, postage and any refund." },
@@ -42,6 +42,22 @@ const FAQ: [string, string][] = [
   [
     "Does it connect to Vinted or eBay?",
     "No. You enter your own sales, which takes a few taps, and nothing is ever posted or changed on your marketplace accounts.",
+  ],
+  [
+    "How does the AI photo reading work?",
+    "Take a photo of your find, and a photo of its tag if it has one. The AI reads them and fills in the name, brand, size, category and condition. You add what you paid, check it over and save. There's a fair-use limit each month on how many photos it reads; the rest of the app has no limit.",
+  ],
+  [
+    "Does the AI always get it right?",
+    "No. It can misread a brand or a size, especially when there's no tag in the photo. You look it over before you save, and anything you saved without checking is marked \u201cCheck details\u201d so you can come back to it.",
+  ],
+  [
+    "What happens to my photos?",
+    "To read a photo, it's sent to Anthropic, the company behind the Claude AI. The tag photo isn't kept, and we only keep a count of how many photos you've had read. The privacy page has the details.",
+  ],
+  [
+    "Do I have to use the AI?",
+    "No. Add Manually takes a name, a price and where it came from, and you can use it any time.",
   ],
   [
     "Which platforms can I use?",
@@ -95,7 +111,7 @@ export default function WelcomePage() {
               Know what you <span className="text-primary">actually keep</span> from every sale.
             </h1>
             <p className="text-lg text-muted">
-              Follow each find from the day you buy it to the payout. Hidden Gems works out your real profit after fees, postage and refunds, for sellers on Vinted, eBay, Depop and more.
+              Snap a photo and AI fills in the details, then follow each find from the day you buy it to the payout. Hidden Gems works out your real profit after fees, postage and refunds, for sellers on Vinted, eBay, Depop and more.
             </p>
             <div className="card mx-auto max-w-md space-y-3 text-left md:mx-0">
               <JoinBox id="join-top" open={open} />
@@ -123,6 +139,17 @@ export default function WelcomePage() {
               </li>
             ))}
           </ol>
+        </section>
+
+        <section className="grid items-center gap-6 py-10 md:grid-cols-2 md:gap-12" aria-labelledby="ai-title">
+          <div className="order-2 flex justify-center md:order-1"><AiMock /></div>
+          <div className="order-1 space-y-3 text-center md:order-2 md:text-left">
+            <h2 id="ai-title" className="text-2xl font-extrabold tracking-tight md:text-3xl">Snap your hidden gem and let AI do the work</h2>
+            <p className="text-lg text-muted">
+              Take a photo and Hidden Gems fills in the name, brand, size, category and condition for you. Photograph the tag too and it can read the size and brand printed on it. Add what you paid, check it over and save. Prefer to type? Add Manually is always there.
+            </p>
+            <p className="text-sm text-muted">The AI can get things wrong, so anything you haven&apos;t looked over is marked for a quick check.</p>
+          </div>
         </section>
 
         <section className="grid items-center gap-6 py-10 md:grid-cols-2 md:gap-12" aria-labelledby="platforms">

@@ -17,6 +17,25 @@ export default async function HelpPage() {
       </div>
       <p className="text-muted">Short answers to the things people ask most. If yours isn&apos;t here, email us.</p>
 
+      <section className="card space-y-2">
+        <h2 className="font-extrabold">Adding an item</h2>
+        <p className="text-sm">
+          Tap the + button. The <strong>AI Photo Wizard</strong> opens your camera: take a photo of the item, then (if it has one) a photo of the tag, which helps it read the brand and size.
+          The tag photo isn&apos;t saved. Then enter what you paid. The AI reads your photos while you do.
+        </p>
+        <p className="text-sm">
+          Choose <strong>Save and add next</strong> to save straight away and go on to the next item (if the AI is still reading, it finishes in the background), or <strong>Check details now</strong> to see what it filled in and change anything before you save.
+        </p>
+        <p className="text-sm">
+          The AI can get things wrong, especially a size or brand when there&apos;s no tag. Anything saved before you looked it over is marked <strong>Check details</strong>:
+          find it under the Check details chip on Items, open it and tap <strong>Looks right</strong> (or edit it).
+        </p>
+        <p className="text-sm">
+          <strong>Add Manually</strong> skips the photo reading: you type a name, a price and where it came from. If the AI isn&apos;t available to you, or you&apos;ve used this month&apos;s photo reading, Add item opens on Add Manually by itself.
+          Photos are sent to Anthropic to be read; the <Link href="/privacy" className="font-bold text-primary">privacy notice</Link> has the details.
+        </p>
+      </section>
+
       <section className="card space-y-3">
         <h2 className="font-extrabold">How an item moves</h2>
         <p className="text-sm text-muted">Each item follows these steps. The coloured label on every item shows where it is.</p>
