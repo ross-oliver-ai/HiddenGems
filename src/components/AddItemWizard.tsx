@@ -326,7 +326,7 @@ export function AddItemWizard({ categories, shops, lastShop, today, ai }: { cate
           >
             <span className="text-6xl" aria-hidden>📷</span>
             <span className="text-2xl font-extrabold text-primary">✨ AI Photo Wizard</span>
-            <span className="font-semibold text-muted">Tap to take a photo. The AI reads it and fills in the details for you.</span>
+            <span className="font-semibold text-muted">Snap your hidden gem and let AI do the work.</span>
           </button>
           {errorLine(error)}
           <div className="space-y-1.5">
