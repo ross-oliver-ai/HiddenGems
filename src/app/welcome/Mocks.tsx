@@ -143,3 +143,36 @@ export function ReportsMock() {
     </div>
   );
 }
+
+/** The review screen after a photo: what the AI filled in, ready to check. */
+export function AiMock() {
+  const rows: [string, string][] = [
+    ["Name", "Wax jacket"],
+    ["Brand", "Barbour"],
+    ["Size", "UK 12"],
+    ["Category", "Women's Clothing"],
+    ["Condition", "Very good"],
+    ["Paid", "£4.50"],
+  ];
+  return (
+    <div className={`card w-full max-w-sm space-y-3 ${SHADOW}`} role="img" aria-label="Example: after a photo, the AI has filled in the name, brand, size, category and condition of a wax jacket, ready to check and save">
+      <div className="flex items-center gap-3" aria-hidden>
+        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-primary-soft text-3xl">🧥</div>
+        <div>
+          <p className="text-lg font-extrabold">Check these</p>
+          <p className="text-sm font-semibold text-primary">✨ Filled in by AI</p>
+        </div>
+      </div>
+      <dl className="divide-y divide-border text-sm" aria-hidden>
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex items-center justify-between gap-3 py-2.5">
+            <dt className="font-bold text-muted">{k}</dt>
+            <dd className="flex items-center gap-1.5 font-extrabold">{v}<span className="text-muted">›</span></dd>
+          </div>
+        ))}
+      </dl>
+      <div className="rounded-2xl bg-primary px-4 py-3 text-center font-extrabold text-primary-contrast" aria-hidden>Save and add next</div>
+      <p className="text-right text-xs font-bold text-muted" aria-hidden>Example</p>
+    </div>
+  );
+}
